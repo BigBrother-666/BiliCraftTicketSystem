@@ -3,6 +3,9 @@ package com.bigbrother.bilicraftticketsystem;
 import com.bergerkiller.bukkit.tc.TrainCarts;
 import com.bergerkiller.bukkit.tc.controller.MinecartGroup;
 import com.bergerkiller.bukkit.tc.controller.MinecartGroupStore;
+import com.bergerkiller.bukkit.tc.offline.train.OfflineGroupManager;
+import com.bergerkiller.bukkit.tc.properties.TrainProperties;
+import com.bergerkiller.bukkit.tc.properties.TrainPropertiesStore;
 import com.bergerkiller.bukkit.tc.signactions.SignAction;
 import com.bigbrother.bctsguardplugin.GuardListeners;
 import com.bigbrother.bilicraftticketsystem.config.system.RailwaySystemConfig;
@@ -51,7 +54,9 @@ import org.incendo.cloud.execution.ExecutionCoordinator;
 import org.incendo.cloud.paper.LegacyPaperCommandManager;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 @SuppressWarnings("deprecation")
 @Slf4j
@@ -106,7 +111,15 @@ public final class BiliCraftTicketSystem extends JavaPlugin {
         initSignActions();
         // 加载配置文件
         this.getComponentLogger().info(Component.text("开始异步读取配置文件...", NamedTextColor.DARK_AQUA));
-        Bukkit.getScheduler().runTaskAsynchronously(this, sender -> loadConfig(Bukkit.getConsoleSender()));
+        Bukkit.getScheduler().runTaskAsynchronously(this, sender -> {
+            loadConfig(Bukkit.getConsoleSender());
+            // 配置加载完成后回到主线程，补清上次关服时处于未加载区块的 bcspawn 列车（reload 不触发）
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (MainConfig.cleanupBcspawnTrainsOnRestart) {
+                    cleanupBcspawnTrainsOnStartup();
+                }
+            });
+        });
     }
 
     /**
@@ -323,7 +336,57 @@ public final class BiliCraftTicketSystem extends JavaPlugin {
     }
 
     /**
-     * 销毁所有由 bcspawn 生成的列车。
+     * 开服时销毁所有由 bcspawn 生成的列车（含已恢复加载的和仍未加载的）。
+     * <p>
+     * 关服时 TC 只把未加载列车存为 OfflineGroup（实体仍留在区块存档中），
+     * 销毁它们需要异步加载区块，关服阶段无法完成，故放到开服时处理。
+     */
+    private void cleanupBcspawnTrainsOnStartup() {
+        OfflineGroupManager offlineGroups = TrainCarts.plugin.getOfflineGroups();
+        List<CompletableFuture<Boolean>> futures = new ArrayList<>();
+        int destroyedLoaded = 0;
+        for (TrainProperties prop : new ArrayList<>(TrainPropertiesStore.getAll())) {
+            String bcTrainId = prop.get(BcTrainIdProperty.INSTANCE);
+            if (bcTrainId == null || bcTrainId.isEmpty()) {
+                // 不是 bcspawn 生成的列车，保留
+                continue;
+            }
+            try {
+                if (prop.hasHolder()) {
+                    MinecartGroup group = prop.getHolder();
+                    if (!group.isRemoved()) {
+                        group.destroy();
+                        destroyedLoaded++;
+                    }
+                } else if (offlineGroups.contains(prop.getTrainName())) {
+                    // 异步强制加载列车所在区块并移除矿车实体，完成后 TC 自动清理离线记录与属性
+                    futures.add(offlineGroups.destroyGroupAsync(prop.getTrainName()));
+                }
+            } catch (Exception e) {
+                this.getComponentLogger().warn(Component.text("开服清理 bcspawn 列车 " + prop.getTrainName() + " 时出错：" + e, NamedTextColor.RED));
+            }
+        }
+
+        final int loadedCount = destroyedLoaded;
+        if (futures.isEmpty()) {
+            this.getComponentLogger().info(Component.text("开服清理：已销毁 " + loadedCount + " 列 bcspawn 生成的列车", NamedTextColor.GOLD));
+            return;
+        }
+        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).whenComplete((unused, err) -> {
+            int offlineCount = 0;
+            for (CompletableFuture<Boolean> future : futures) {
+                if (!future.isCompletedExceptionally() && Boolean.TRUE.equals(future.getNow(Boolean.FALSE))) {
+                    offlineCount++;
+                }
+            }
+            this.getComponentLogger().info(Component.text("开服清理：已销毁 " + loadedCount + " 列已加载、"
+                    + offlineCount + "/" + futures.size() + " 列未加载的 bcspawn 生成的列车", NamedTextColor.GOLD));
+        });
+    }
+
+    /**
+     * 关服时销毁所有已加载的由 bcspawn 生成的列车。
+     * 未加载的列车无法在关服阶段销毁，由 {@link #cleanupBcspawnTrainsOnStartup()} 在下次开服时清理。
      */
     private void cleanupBcspawnTrains() {
         int destroyed = 0;
@@ -359,8 +422,8 @@ public final class BiliCraftTicketSystem extends JavaPlugin {
         PlatformGuide.stopAll();
         BossbarManager.stopTicker();
 
-        // 按配置销毁所有 bcspawn 生成的列车（带 bcTrainId 属性），避免残留失去导航的列车
-        if (MainConfig.cleanupBcspawnTrainsOnDisable) {
+        // 按配置销毁已加载的 bcspawn 生成的列车（带 bcTrainId 属性），未加载的在下次开服时清理
+        if (MainConfig.cleanupBcspawnTrainsOnRestart) {
             cleanupBcspawnTrains();
         }
 

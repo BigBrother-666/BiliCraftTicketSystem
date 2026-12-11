@@ -15,10 +15,10 @@ slowdown-max-detect-distance: 500.0
 # 跨站车车票名（需要在tc插件新建，用于识别使用本车票系统的列车）
 express-ticket-name: 'express'
 
-# 插件卸载 / 关服时是否销毁所有由 bcspawn 生成的列车（带 bcTrainId 属性的列车）。
-# true：卸载插件时清理这些列车，避免残留失去导航的"僵尸车"。
+# 重启时是否销毁所有由 bcspawn 生成的列车（带 bcTrainId 属性的列车）。
+# true：关服时销毁已加载的列车；关服时处于未加载区块的列车无法立即销毁，会在下次开服时补清。
 # false：保留列车，交由 TrainCarts 随存档持久化，重启后恢复。
-cleanup-bcspawn-trains-on-disable: true
+cleanup-bcspawn-trains-on-restart: true
 
 # 可设置的最大/最小速度
 speed:
