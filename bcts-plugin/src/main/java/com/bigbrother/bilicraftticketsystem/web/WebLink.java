@@ -94,7 +94,7 @@ public class WebLink {
             return;
         }
         long interval = Math.max(1L, MapConfig.getTelemetryIntervalTicks());
-        telemetryTask = new TrainTelemetryTask(plugin, client)
+        telemetryTask = new TrainTelemetryTask(client)
                 .runTaskTimer(plugin, interval, interval);
     }
 

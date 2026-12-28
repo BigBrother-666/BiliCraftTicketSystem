@@ -4,7 +4,6 @@ import com.bergerkiller.bukkit.tc.controller.MinecartGroup;
 import com.bergerkiller.bukkit.tc.controller.MinecartGroupStore;
 import com.bergerkiller.bukkit.tc.controller.MinecartMember;
 import com.bergerkiller.bukkit.tc.properties.TrainProperties;
-import com.bigbrother.bilicraftticketsystem.BiliCraftTicketSystem;
 import com.bigbrother.bilicraftticketsystem.config.MapConfig;
 import com.bigbrother.bilicraftticketsystem.config.line.LineConfig;
 import com.bigbrother.bilicraftticketsystem.config.line.LineInfo;
@@ -21,7 +20,6 @@ import com.bigbrother.bilicraftticketsystem.web.WebLinkClient;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.bukkit.Location;
-import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 
 /**
@@ -31,12 +29,9 @@ import org.bukkit.scheduler.BukkitRunnable;
  * 受 telemetry.enabled 约束。
  */
 public class TrainTelemetryTask extends BukkitRunnable {
-    @SuppressWarnings({"unused", "FieldCanBeLocal"})
-    private final BiliCraftTicketSystem plugin;
     private final WebLinkClient client;
 
-    public TrainTelemetryTask(BiliCraftTicketSystem plugin, WebLinkClient client) {
-        this.plugin = plugin;
+    public TrainTelemetryTask(WebLinkClient client) {
         this.client = client;
     }
 
@@ -74,13 +69,7 @@ public class TrainTelemetryTask extends BukkitRunnable {
         if (head == null) {
             return null;
         }
-        // 乘客名（所有车厢）
-        ArrayNode passengers = Envelope.MAPPER.createArrayNode();
-        for (MinecartMember<?> member : group) {
-            for (Player p : member.getEntity().getPlayerPassengers()) {
-                passengers.add(p.getName());
-            }
-        }
+        ArrayNode passengers = PassengerPayload.collect(group);
         if (passengers.isEmpty() && !MapConfig.isTelemetryIncludeEmptyTrains()) {
             return null;
         }

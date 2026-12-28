@@ -1,7 +1,6 @@
 package com.bigbrother.bilicraftticketsystem.web.outbound;
 
 import com.bergerkiller.bukkit.tc.controller.MinecartGroup;
-import com.bergerkiller.bukkit.tc.controller.MinecartMember;
 import com.bigbrother.bilicraftticketsystem.listeners.TrainListeners;
 import com.bigbrother.bilicraftticketsystem.route.geograph.GeoNode;
 import com.bigbrother.bilicraftticketsystem.route.geograph.GeoRoutePath;
@@ -50,17 +49,7 @@ public class RideEventPublisher {
             data.put("lineId", lineId);
         }
 
-        ArrayNode passengers = data.putArray("passengers");
-        for (MinecartMember<?> member : group) {
-            if (member.getEntity() == null) {
-                continue;
-            }
-            for (Player player : member.getEntity().getPlayerPassengers()) {
-                ObjectNode p = passengers.addObject();
-                p.put("uuid", player.getUniqueId().toString().toLowerCase(java.util.Locale.ROOT));
-                p.put("name", player.getName());
-            }
-        }
+        data.set("passengers", PassengerPayload.collect(group));
 
         outbox.enqueue(MsgType.RIDE_EVENT, data);
     }
@@ -88,9 +77,7 @@ public class RideEventPublisher {
         data.put("paidFare", pass.getRideHistoryFare());
         data.put("paidAt", System.currentTimeMillis());
 
-        ObjectNode playerNode = data.putObject("player");
-        playerNode.put("uuid", player.getUniqueId().toString());
-        playerNode.put("name", player.getName());
+        PassengerPayload.write(data.putObject("player"), player);
 
         ArrayNode routeNodeIds = data.putArray("routeNodeIds");
         for (GeoNode node : path.getNodes()) {
